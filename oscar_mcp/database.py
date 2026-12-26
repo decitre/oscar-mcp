@@ -173,9 +173,8 @@ class OscarDatabase:
     def connection(self) -> sqlite3.Connection:
         """Return this thread's read-only connection, opening it on demand."""
         path = self.location.db_path.resolve()
-        if hasattr(self._local, "snapshot"):
-            if self._local.signature != self._signature(path):
-                self.close()
+        if hasattr(self._local, "snapshot") and self._local.signature != self._signature(path):
+            self.close()
         if getattr(self._local, "con", None) is None:
             con = None
             try:

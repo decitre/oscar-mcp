@@ -1,11 +1,19 @@
 """OSCAR 2 uncompressed little-endian event lists; epoch milliseconds throughout."""
+
 import datetime as dt
 import struct
 
 CHANNELS = {
-    "PressureSet": "cmH2O", "Pressure": "cmH2O", "EPAP": "cmH2O", "IPAP": "cmH2O",
-    "Leak": "L/min", "LeakTotal": "L/min", "FlowRate": "L/min",
-    "RespRate": "breaths/min", "TidalVolume": "mL", "MinuteVent": "L/min",
+    "PressureSet": "cmH2O",
+    "Pressure": "cmH2O",
+    "EPAP": "cmH2O",
+    "IPAP": "cmH2O",
+    "Leak": "L/min",
+    "LeakTotal": "L/min",
+    "FlowRate": "L/min",
+    "RespRate": "breaths/min",
+    "TidalVolume": "mL",
+    "MinuteVent": "L/min",
 }
 EVENTS = ("Hypopnea", "Obstructive", "ClearAirway", "Apnea", "RERA", "LeakSpan")
 
@@ -41,32 +49,52 @@ def night(db, pid, day, channels, start_ms=None, end_ms=None):
         raise ValueError("Use a positive interval within the local noon-to-noon window")
     if "FlowRate" in channels and hi - lo > 300000:
         raise ValueError("FlowRate requires a window of at most five minutes")
-    sessions = db.query("""
-        SELECT s.id,s.start_time,s.end_time FROM sessions s JOIN machines m ON s.machine_id=m.id
+    sessions = db.query(
+        """
+        SELECT s.id,s.start_time,s.end_time,s.summary_only FROM sessions s
+        JOIN machines m ON s.machine_id=m.id
         WHERE m.profile_id=? AND m.machine_type=1 AND s.enabled=1 AND s.start_time<? AND s.end_time>?
-        ORDER BY s.start_time""", (pid, hi, lo))
+        ORDER BY s.start_time""",
+        (pid, hi, lo),
+    )
     result = {"window": [lo, hi], "units": {k: CHANNELS[k] for k in channels}, "sessions": []}
     for session in sessions:
         sid = session["id"]
-        item = {"start": max(lo, session["start_time"]), "end": min(hi, session["end_time"]),
-                "series": {}, "events": [], "slices": []}
-        item["slices"] = [[max(lo, r["start_time"]), min(hi, r["end_time"]), r["status"]]
-                          for r in db.query("SELECT * FROM session_slices WHERE session_id=? "
-                                            "AND end_time>? AND start_time<? ORDER BY start_time", (sid, lo, hi))]
-        for r in db.query("""
+        item = {
+            "start": max(lo, session["start_time"]),
+            "end": min(hi, session["end_time"]),
+            "series": {},
+            "events": [],
+            "slices": [],
+            "summary_only": bool(session["summary_only"]),
+        }
+        item["slices"] = [
+            [max(lo, r["start_time"]), min(hi, r["end_time"]), r["status"]]
+            for r in db.query(
+                "SELECT * FROM session_slices WHERE session_id=? "
+                "AND end_time>? AND start_time<? ORDER BY start_time",
+                (sid, lo, hi),
+            )
+        ]
+        for r in db.query(
+            """
             SELECT c.channel_code,e.start_time,e.end_time FROM respiratory_events e
             JOIN channels c ON c.channel_id=e.channel_id AND c.profile_id=e.profile_id
             WHERE e.session_id=? AND e.start_time>=? AND e.start_time<? ORDER BY e.start_time""",
-                          (sid, lo, hi)):
+            (sid, lo, hi),
+        ):
             if r["channel_code"] in EVENTS:
                 item["events"].append([r["start_time"], r["end_time"], r["channel_code"]])
         for channel in dict.fromkeys(channels):
-            rows = db.query("""
+            rows = db.query(
+                """
                 SELECT l.*,d.data_blob,d.time_blob,d.compression_method FROM event_lists l
                 JOIN event_data d ON d.eventlist_id=l.id
                 JOIN channels c ON c.channel_id=l.channel_id AND c.profile_id=l.profile_id
                 WHERE l.session_id=? AND c.channel_code=? AND l.last_time>=? AND l.first_time<?
-                ORDER BY l.first_time""", (sid, channel, lo, hi))
+                ORDER BY l.first_time""",
+                (sid, channel, lo, hi),
+            )
             samples = [p for row in rows for p in decode(row, lo, hi)]
             if samples:
                 item["series"][channel] = samples

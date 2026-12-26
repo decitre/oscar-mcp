@@ -1,3 +1,4 @@
+import os
 import sqlite3
 import struct
 from types import SimpleNamespace
@@ -9,8 +10,15 @@ from oscar_mcp.series import decode, night
 
 
 def test_sparse_gain_and_clipping():
-    row = dict(count=2, compression_method=0, data_blob=struct.pack("<hh", 70, 80),
-               time_blob=struct.pack("<II", 0, 1000), first_time=100, gain=.1, offset=0)
+    row = dict(
+        count=2,
+        compression_method=0,
+        data_blob=struct.pack("<hh", 70, 80),
+        time_blob=struct.pack("<II", 0, 1000),
+        first_time=100,
+        gain=0.1,
+        offset=0,
+    )
     assert decode(row, 100, 1100) == [[100, 7]]
     row.update(time_blob=None, event_type=0, rate=200)
     assert decode(row, 300, 500) == [[300, 8]]
@@ -23,6 +31,7 @@ def test_flow_limit():
         night(None, 1, "2024-01-01", ["FlowRate"])
 
 
+@pytest.mark.skipif(os.name != "posix", reason="POSIX snapshot")
 def test_snapshot_is_read_only(tmp_path, monkeypatch):
     path = tmp_path / "test.db"
     connect = sqlite3.connect
