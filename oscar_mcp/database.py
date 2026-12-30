@@ -178,13 +178,15 @@ class OscarDatabase:
         if getattr(self._local, "con", None) is None:
             con = None
             try:
-                con = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=5)
+                con = sqlite3.connect(
+                    path.as_uri() + "?mode=ro", uri=True, check_same_thread=False, timeout=5
+                )
                 con.execute("SELECT count(*) FROM sqlite_schema").fetchone()
             except sqlite3.OperationalError as exc:
                 if con is not None:
                     con.close()
                 code = getattr(exc, "sqlite_errorcode", 0) & 255
-                if code not in (sqlite3.SQLITE_CANTOPEN, sqlite3.SQLITE_READONLY):
+                if os.name != "posix" or code not in (sqlite3.SQLITE_CANTOPEN, sqlite3.SQLITE_READONLY):
                     raise
                 # A sandbox cannot create SQLite WAL sidecars. Never open a live
                 # database as immutable. Copy only a stable, checkpointed file.
@@ -198,9 +200,6 @@ class OscarDatabase:
                         raise RuntimeError("OSCAR changed during snapshot. Retry after import.") from exc
                     con = sqlite3.connect(copy.as_uri() + "?mode=ro&immutable=1", uri=True)
                     # POSIX keeps the opened file alive after unlink.
-                    if os.name != "posix":
-                        con.close()
-                        raise RuntimeError("Snapshot fallback requires POSIX") from exc
                 self._local.snapshot = True
                 self._local.signature = before
             con.row_factory = sqlite3.Row
