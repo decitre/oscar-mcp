@@ -217,6 +217,20 @@ Responses carry their units and reference bands (AHI < 5 normal, 5–15 mild, 15
 ≥ 30 severe; 4 h/night compliance; 24 L/min large-leak threshold) so the assistant reads the
 numbers in context rather than guessing.
 
+### Timestamped therapy samples
+
+Use `get_therapy_series(night_date, profile=..., channels=...)` to compare PAP
+samples with another recording. Supply the evening date as YYYY-MM-DD. The
+window runs from local noon to the next noon. Optional `start_ms` and
+`end_ms` narrow the window in Unix milliseconds, excluding the end instant.
+Requests for `FlowRate` must span at most five minutes.
+
+Each enabled PAP session includes its summary-only flag, session slices
+(2 = mask on, 3 = mask off), event markers and available samples as
+`[timestamp_ms, value]`. The response includes units. PressureSet is the
+setpoint. Leak and LeakTotal are separate. Missing channels are omitted.
+Only uncompressed OSCAR 2 lists are supported.
+
 ## Resources: what the numbers mean
 
 Tools return values. Resources return the domain model needed to read those values
@@ -338,17 +352,3 @@ See [LICENSE](LICENSE).
 
 This is an informational tool for reviewing your own data. It is not a medical device and
 does not provide medical advice. Discuss any therapy change with your clinician.
-
-### Therapy series (develop)
-
-get_therapy_series accepts an evening date, optional profile and channel list.
-Epoch milliseconds use half-open time windows. Local noon is the day boundary.
-Enabled CPAP sessions include raw slice status (2 = mask on, 3 = mask off),
-respiratory event markers and timestamped samples. PressureSet is the setpoint.
-Leak and LeakTotal are separate. Missing values are never filled. Use start_ms
-and end_ms for short requests, especially FlowRate (five minutes maximum).
-Supports uncompressed OSCAR 2 lists. Unsupported encodings raise an error.
-
-If SQLite cannot open a checkpointed database read-only on POSIX, the server
-opens a private temporary snapshot and immediately unlinks it. Close OSCAR
-after importing if an active WAL or journal prevents this fallback.

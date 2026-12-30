@@ -1,11 +1,9 @@
-import os
-import sqlite3
+import datetime as dt
 import struct
 from types import SimpleNamespace
 
 import pytest
 
-from oscar_mcp.database import OscarDatabase
 from oscar_mcp.series import decode, night
 
 
@@ -31,26 +29,17 @@ def test_flow_limit():
         night(None, 1, "2024-01-01", ["FlowRate"])
 
 
-@pytest.mark.skipif(os.name != "posix", reason="POSIX snapshot")
-def test_snapshot_is_read_only(tmp_path, monkeypatch):
-    path = tmp_path / "test.db"
-    connect = sqlite3.connect
-    con = connect(path)
-    con.execute("CREATE TABLE example(x)")
-    con.close()
+def test_summary_only_session_keeps_window_and_missing_channels():
+    noon = int(dt.datetime(2024, 1, 1, 12).timestamp() * 1000)
 
-    def restricted(url, **kwargs):
-        if "immutable" not in url:
-            error = sqlite3.OperationalError("read-only environment")
-            error.sqlite_errorcode = sqlite3.SQLITE_CANTOPEN
-            raise error
-        return connect(url, **kwargs)
+    def query(sql, params):
+        if "FROM sessions" in sql:
+            assert params == (1, noon + 1000, noon)
+            return [{"id": 13, "start_time": noon - 1000, "end_time": noon + 2000, "summary_only": 1}]
+        return []
 
-    monkeypatch.setattr(sqlite3, "connect", restricted)
-    db = OscarDatabase(SimpleNamespace(db_path=path))
-    assert db.query("SELECT * FROM example") == []
-    with pytest.raises(sqlite3.OperationalError):
-        db.connection.execute("DELETE FROM example")
-    (tmp_path / "test.db-wal").touch()
-    with pytest.raises(RuntimeError, match="Close OSCAR"):
-        db.query("SELECT * FROM example")
+    data = night(SimpleNamespace(query=query), 1, "2024-01-01", ["Leak"], noon, noon + 1000)
+    assert data["units"] == {"Leak": "L/min"}
+    assert data["sessions"] == [
+        {"start": noon, "end": noon + 1000, "summary_only": True, "series": {}, "slices": [], "events": []}
+    ]
